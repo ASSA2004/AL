@@ -446,6 +446,7 @@ export interface ApprovalRequest {
   category:
     | 'attendance'
     | 'marks'
+    | 'behaviour'
     | 'subject_assignment'
     | 'timetable'
     | 'exam_timetable'
@@ -457,9 +458,11 @@ export interface ApprovalRequest {
   submittedByName: string;
   classId?: string;
   subjectId?: string;
+  studentId?: string;
   originalValue: string;
   proposedValue: string;
-  status: 'pending' | 'approved' | 'declined' | 'auto_approved';
+  proposedPayload?: Record<string, unknown>;
+  status: 'pending' | 'approved' | 'declined' | 'auto_approved' | 'revision_requested';
   submittedAt: string;
   autoApproveAt?: string;
   decidedBy?: string;

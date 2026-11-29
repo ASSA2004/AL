@@ -72,9 +72,26 @@ export const PrincipalPortal: React.FC = () => {
   const [staffSubTab, setStaffSubTab] = useState<'directory' | 'permissions'>('directory');
   const [permissionTeacherId, setPermissionTeacherId] = useState<string>('teacher-karthik');
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [selectedStaffDetailId, setSelectedStaffDetailId] = useState<string | null>(null);
 
-  // Classes view
+  // Classes & All-student Academic/Discipline view
   const [selectedClassId, setSelectedClassId] = useState<string>('cls-7-a');
+  const [classListMode, setClassListMode] = useState<'all' | 'top3'>('all');
+
+  // Principal Fairness Reply & Quick Overwrite
+  const [replyTarget, setReplyTarget] = useState<{
+    teacherId: string;
+    studentId?: string;
+    classId?: string;
+    approvalId?: string;
+    title: string;
+  } | null>(null);
+  const [replyMessage, setReplyMessage] = useState('');
+  const [quickOverrideStudentId, setQuickOverrideStudentId] = useState<string | null>(null);
+  const [quickOvType, setQuickOvType] = useState<'marks' | 'discipline' | 'attendance'>('marks');
+  const [quickOvSubjectId, setQuickOvSubjectId] = useState('sub-mat');
+  const [quickOvValue, setQuickOvValue] = useState('90');
+  const [quickOvReason, setQuickOvReason] = useState('');
 
   // Announcements
   const [showAnnounceSheet, setShowAnnounceSheet] = useState(false);
@@ -205,7 +222,7 @@ export const PrincipalPortal: React.FC = () => {
                     <p className="font-semibold text-[#221F1E]">{app.proposedValue}</p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-3 gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() =>
@@ -218,6 +235,22 @@ export const PrincipalPortal: React.FC = () => {
                     className="py-2 rounded-xl bg-[#FEECEE] text-[#C82834] font-bold flex items-center justify-center gap-1"
                   >
                     <X className="w-4 h-4" /> Decline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyTarget({
+                        teacherId: app.submittedById,
+                        studentId: app.studentId,
+                        classId: app.classId,
+                        approvalId: app.id,
+                        title: `Reply to ${app.submittedByName}`,
+                      });
+                      setReplyMessage('');
+                    }}
+                    className="py-2 rounded-xl bg-[#F1EDFD] text-[#7050E8] font-bold flex items-center justify-center gap-1"
+                  >
+                    Reply
                   </button>
                   <button
                     type="button"
@@ -251,7 +284,71 @@ export const PrincipalPortal: React.FC = () => {
               <p className="text-xs font-bold mt-1">Monthly Attendance</p>
             </SurfaceCard>
           </div>
-          <Top3LeaderboardCard classId="cls-7-a" />
+
+          <select
+            value={selectedClassId}
+            onChange={(e) => setSelectedClassId(e.target.value)}
+            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#EAE3D8] text-xs font-bold"
+          >
+            {db.classes.map((c) => (
+              <option key={c.id} value={c.id}>{c.displayName} — All Students Academic & Discipline</option>
+            ))}
+          </select>
+
+          <SurfaceCard className="divide-y divide-[#EAE3D8]">
+            {db.students
+              .filter((s) => s.classId === selectedClassId && s.status === 'active')
+              .sort((a, b) => a.rollNumber - b.rollNumber)
+              .map((stu) => {
+                const acad = svc.computeStudentAcademicAverage(db, stu.id);
+                const disc = svc.computeStudentDisciplineScore(db, stu.id);
+                const att = svc.computeStudentAttendancePercentage(db, stu.id);
+                const cls = db.classes.find((c) => c.id === stu.classId);
+                return (
+                  <div key={stu.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStudentId(stu.id)}
+                        className="text-left"
+                      >
+                        <p className="font-bold text-[#221F1E]">#{stu.rollNumber} {stu.name}</p>
+                        <p className="text-[11px] text-[#726A66]">
+                          Academic: <strong>{acad}%</strong> • Discipline: <strong>{disc}%</strong> • Att: {att}%
+                        </p>
+                      </button>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickOverrideStudentId(stu.id);
+                            setQuickOvReason('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#FEECEE] text-[#C82834] font-bold"
+                        >
+                          Overwrite
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyTarget({
+                              teacherId: cls?.inChargeTeacherId ?? 'incharge-priya',
+                              studentId: stu.id,
+                              classId: stu.classId,
+                              title: `Review ${stu.name}`,
+                            });
+                            setReplyMessage('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#F1EDFD] text-[#7050E8] font-bold"
+                        >
+                          Reply Teacher
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+          </SurfaceCard>
         </div>
       )}
 
@@ -440,7 +537,84 @@ export const PrincipalPortal: React.FC = () => {
               );
             })}
           </div>
-          <Top3LeaderboardCard classId={selectedClassId} />
+          <SegmentedTabs
+            tabs={[
+              { id: 'all', label: 'All Students Marks & Discipline' },
+              { id: 'top3', label: 'Top 3 Summary' },
+            ]}
+            activeId={classListMode}
+            onChange={(id) => setClassListMode(id as 'all' | 'top3')}
+          />
+
+          {classListMode === 'top3' ? (
+            <Top3LeaderboardCard classId={selectedClassId} />
+          ) : (
+            <SurfaceCard className="divide-y divide-[#EAE3D8]">
+              {db.students
+                .filter((s) => s.classId === selectedClassId && s.status === 'active')
+                .sort((a, b) => a.rollNumber - b.rollNumber)
+                .map((stu) => {
+                  const acad = svc.computeStudentAcademicAverage(db, stu.id);
+                  const disc = svc.computeStudentDisciplineScore(db, stu.id);
+                  const att = svc.computeStudentAttendancePercentage(db, stu.id);
+                  const cls = db.classes.find((c) => c.id === stu.classId);
+                  const latestAct = [...db.activityScores]
+                    .reverse()
+                    .find((a) => a.studentId === stu.id && a.status === 'submitted');
+                  return (
+                    <div key={stu.id} className="p-3.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStudentId(stu.id)}
+                          className="text-left"
+                        >
+                          <p className="font-bold text-[#221F1E]">
+                            #{stu.rollNumber} {stu.name}
+                          </p>
+                          <p className="text-[11px] text-[#726A66]">
+                            Academic: <strong className="text-[#7050E8]">{acad}%</strong> • Discipline:{' '}
+                            <strong className="text-[#D98A16]">{disc}%</strong> • Att: {att}%
+                          </p>
+                        </button>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickOverrideStudentId(stu.id);
+                              setQuickOvReason('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#FEECEE] text-[#C82834] font-bold"
+                          >
+                            Overwrite
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyTarget({
+                                teacherId: cls?.inChargeTeacherId ?? 'incharge-priya',
+                                studentId: stu.id,
+                                classId: stu.classId,
+                                title: `Review ${stu.name}`,
+                              });
+                              setReplyMessage('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#F1EDFD] text-[#7050E8] font-bold"
+                          >
+                            Reply
+                          </button>
+                        </div>
+                      </div>
+                      {latestAct && (
+                        <p className="text-[10px] text-[#726A66]">
+                          Habits (out of {db.config.activityScaleMax}): Neat {latestAct.neatness} • Punct {latestAct.punctuality} • Snacks {latestAct.healthySnacks} • Lunch {latestAct.lunchDiscipline} • Behaviour {latestAct.goodBehaviour}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+            </SurfaceCard>
+          )}
         </div>
       )}
 
@@ -525,7 +699,11 @@ export const PrincipalPortal: React.FC = () => {
           {staffSubTab === 'directory' ? (
             <div className="space-y-2.5">
               {activeStaff.map((u) => (
-                <SurfaceCard key={u.id} className="p-3.5 flex items-center justify-between gap-2">
+                <SurfaceCard
+                  key={u.id}
+                  onClick={() => setSelectedStaffDetailId(u.id)}
+                  className="p-3.5 flex items-center justify-between gap-2"
+                >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <AvatarBadge initials={u.avatarInitials} color={u.avatarColor} size="sm" />
                     <div className="min-w-0">
@@ -536,7 +714,7 @@ export const PrincipalPortal: React.FC = () => {
                     </div>
                   </div>
                   {!u.roles.includes('principal') && (
-                    <div className="flex gap-1.5 shrink-0">
+                    <div className="flex gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => {
@@ -584,24 +762,74 @@ export const PrincipalPortal: React.FC = () => {
         </div>
       )}
 
-      {/* Student Detail & Archive Bottom Sheet */}
+      {/* Student Full Profile, Parent Card, Overwrite & Archive Bottom Sheet */}
       <BottomSheet
         open={Boolean(selectedStudentId)}
         onClose={() => setSelectedStudentId(null)}
-        title="Student Governance Profile"
+        title="Student & Parent Profile"
       >
         {selectedStudentId && (() => {
           const stu = db.students.find((s) => s.id === selectedStudentId);
           if (!stu) return null;
+          const cls = db.classes.find((c) => c.id === stu.classId);
+          const acad = svc.computeStudentAcademicAverage(db, stu.id);
+          const disc = svc.computeStudentDisciplineScore(db, stu.id);
+          const att = svc.computeStudentAttendancePercentage(db, stu.id);
+          const siblings = db.students.filter((s) => s.parentId === stu.parentId && s.status === 'active');
+
           return (
             <div className="space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-base font-extrabold">{stu.name}</h4>
-                  <p className="text-[#726A66]">Adm: {stu.admissionNo} • Parent: {stu.parentName}</p>
-                  <p className="text-[#726A66]">Contact: {stu.parentPhonePrivate}</p>
+                  <p className="text-[#726A66]">
+                    {cls?.displayName} • Roll #{stu.rollNumber} • Adm: {stu.admissionNo}
+                  </p>
+                  <p className="text-[#726A66]">DOB: {stu.dob} • {stu.address}</p>
                 </div>
                 <StatusChip label={`${stu.categoryTier.toUpperCase()} Tier`} tone="purple" />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-xl bg-white border border-[#EAE3D8]">
+                  <p className="font-extrabold text-[#7050E8]">{acad}%</p>
+                  <p className="text-[10px] text-[#726A66]">Academic</p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-[#EAE3D8]">
+                  <p className="font-extrabold text-[#D98A16]">{disc}%</p>
+                  <p className="text-[10px] text-[#726A66]">Discipline</p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-[#EAE3D8]">
+                  <p className="font-extrabold text-[#2E9E5B]">{att}%</p>
+                  <p className="text-[10px] text-[#726A66]">Attendance</p>
+                </div>
+              </div>
+
+              {/* Subject-wise Marks */}
+              <div className="p-3 rounded-xl bg-white border border-[#EAE3D8] space-y-1.5">
+                <p className="font-bold">Quarterly Subject Marks</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {db.subjects.map((sub) => {
+                    const mk = db.examMarks.find(
+                      (m) => m.studentId === stu.id && m.subjectId === sub.id && m.examType === 'Quarterly'
+                    );
+                    return (
+                      <div key={sub.id} className="flex justify-between px-2 py-1 rounded-lg bg-[#FAF7F2]">
+                        <span>{sub.shortName}</span>
+                        <strong>{mk ? `${mk.obtainedMarks}/${mk.maxMarks}` : '—'}</strong>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Parent Detail Card */}
+              <div className="p-3 rounded-xl bg-[#E9F7EF] border border-[#C6EBD5] space-y-1">
+                <p className="font-bold text-[#1F7A44]">Parent: {stu.parentName}</p>
+                <p className="text-[#221F1E]">Phone: {stu.parentPhonePrivate}</p>
+                <p className="text-[11px] text-[#5C5552]">
+                  Linked Students: {siblings.map((x) => x.name).join(', ')}
+                </p>
               </div>
 
               <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#EAE3D8]">
@@ -613,19 +841,234 @@ export const PrincipalPortal: React.FC = () => {
                 </p>
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickOverrideStudentId(stu.id);
+                    setQuickOvReason('');
+                    setSelectedStudentId(null);
+                  }}
+                  className="py-2.5 rounded-xl bg-[#F1EDFD] text-[#7050E8] font-bold"
+                >
+                  Overwrite Record
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyTarget({
+                      teacherId: cls?.inChargeTeacherId ?? 'incharge-priya',
+                      studentId: stu.id,
+                      classId: stu.classId,
+                      title: `Review ${stu.name}`,
+                    });
+                    setReplyMessage('');
+                    setSelectedStudentId(null);
+                  }}
+                  className="py-2.5 rounded-xl bg-[#FEF5E4] text-[#9A4E22] font-bold"
+                >
+                  Reply Teacher
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
                   mutate(
                     (draft, actorId) =>
                       svc.archiveOrRestoreStudent(draft, actorId, stu.id, 'archived', 'Archived by Principal'),
-                    `${stu.name} moved to Archive (historical records preserved)`
+                    `${stu.name} moved to Archive`
                   );
                   setSelectedStudentId(null);
                 }}
                 className="w-full py-2.5 rounded-xl bg-[#FEECEE] text-[#C82834] font-bold flex items-center justify-center gap-1.5"
               >
-                <Archive className="w-4 h-4" /> Archive Student (No Permanent Delete)
+                <Archive className="w-4 h-4" /> Archive Student
+              </button>
+            </div>
+          );
+        })()}
+      </BottomSheet>
+
+      {/* Staff Detail Bottom Sheet */}
+      <BottomSheet
+        open={Boolean(selectedStaffDetailId)}
+        onClose={() => setSelectedStaffDetailId(null)}
+        title="Staff Profile"
+      >
+        {selectedStaffDetailId && (() => {
+          const st = db.users.find((u) => u.id === selectedStaffDetailId);
+          if (!st) return null;
+          const subs = db.subjects.filter((s) => st.assignedSubjectIds.includes(s.id)).map((s) => s.name);
+          const classes = db.classes.filter((c) => st.assignedClassIds.includes(c.id)).map((c) => c.displayName);
+          const grants = db.permissionGrants.filter((g) => g.teacherId === st.id && g.status === 'active');
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-3">
+                <AvatarBadge initials={st.avatarInitials} color={st.avatarColor} size="lg" />
+                <div>
+                  <h4 className="text-base font-extrabold">{st.name}</h4>
+                  <p className="text-[#726A66]">{st.designation} • {st.employeeId}</p>
+                  <p className="text-[#726A66]">{st.email}</p>
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-[#EAE3D8] space-y-1.5">
+                <p><strong>Roles:</strong> {st.roles.join(', ')}</p>
+                <p><strong>Assigned Subjects:</strong> {subs.join(', ') || 'None'}</p>
+                <p><strong>Assigned Classes:</strong> {classes.join(', ') || 'None'}</p>
+                <p><strong>Active Delegated Permissions:</strong> {grants.length}</p>
+              </div>
+              {!st.roles.includes('principal') && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPermissionTeacherId(st.id);
+                      setStaffSubTab('permissions');
+                      setActiveTab('staff');
+                      setSelectedStaffDetailId(null);
+                    }}
+                    className="py-2.5 rounded-xl bg-[#F1EDFD] text-[#7050E8] font-bold"
+                  >
+                    Manage Permissions
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyTarget({ teacherId: st.id, title: `Message ${st.name}` });
+                      setReplyMessage('');
+                      setSelectedStaffDetailId(null);
+                    }}
+                    className="py-2.5 rounded-xl bg-[#FEF5E4] text-[#9A4E22] font-bold"
+                  >
+                    Send Instruction
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </BottomSheet>
+
+      {/* Principal Reply to Teacher (Fairness / Anti-Partiality Review) */}
+      <BottomSheet
+        open={Boolean(replyTarget)}
+        onClose={() => setReplyTarget(null)}
+        title={replyTarget?.title ?? 'Reply to Teacher'}
+      >
+        {replyTarget && (
+          <div className="space-y-3 text-xs">
+            <select
+              value={replyTarget.teacherId}
+              onChange={(e) => setReplyTarget((p) => (p ? { ...p, teacherId: e.target.value } : p))}
+              className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#EAE3D8] font-bold"
+            >
+              {activeStaff
+                .filter((u) => !u.roles.includes('principal'))
+                .map((u) => (
+                  <option key={u.id} value={u.id}>{u.name} ({u.designation})</option>
+                ))}
+            </select>
+            <textarea
+              rows={3}
+              value={replyMessage}
+              onChange={(e) => setReplyMessage(e.target.value)}
+              placeholder="Write instruction or ask teacher to review marks/behaviour..."
+              className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#EAE3D8]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!replyMessage.trim()) return;
+                const res = mutate(
+                  (draft, actorId) =>
+                    svc.replyToTeacherAsPrincipal(draft, actorId, {
+                      teacherId: replyTarget.teacherId,
+                      studentId: replyTarget.studentId,
+                      classId: replyTarget.classId,
+                      approvalId: replyTarget.approvalId,
+                      message: replyMessage,
+                    }),
+                  'Reply sent to teacher!'
+                );
+                if (res !== undefined) setReplyTarget(null);
+              }}
+              className="w-full py-3 rounded-2xl bg-[#7050E8] text-white font-bold"
+            >
+              Send Reply to Teacher
+            </button>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Quick Overwrite Modal from Student / All-Class Marks View */}
+      <BottomSheet
+        open={Boolean(quickOverrideStudentId)}
+        onClose={() => setQuickOverrideStudentId(null)}
+        title="Overwrite Student Record"
+      >
+        {quickOverrideStudentId && (() => {
+          const stu = db.students.find((s) => s.id === quickOverrideStudentId);
+          if (!stu) return null;
+          return (
+            <div className="space-y-3 text-xs">
+              <p className="font-bold text-sm">{stu.name}</p>
+              <select
+                value={quickOvType}
+                onChange={(e) => setQuickOvType(e.target.value as typeof quickOvType)}
+                className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#EAE3D8] font-bold"
+              >
+                <option value="marks">Academic Marks (Quarterly)</option>
+                <option value="discipline">Behaviour / Discipline Score (1–{db.config.activityScaleMax})</option>
+                <option value="attendance">Attendance (P / A / L)</option>
+              </select>
+              {quickOvType === 'marks' && (
+                <select
+                  value={quickOvSubjectId}
+                  onChange={(e) => setQuickOvSubjectId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#EAE3D8] font-bold"
+                >
+                  {db.subjects.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              )}
+              <input
+                type="text"
+                value={quickOvValue}
+                onChange={(e) => setQuickOvValue(e.target.value)}
+                placeholder={quickOvType === 'attendance' ? 'P, A, or L' : 'New score'}
+                className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#EAE3D8]"
+              />
+              <textarea
+                rows={2}
+                value={quickOvReason}
+                onChange={(e) => setQuickOvReason(e.target.value)}
+                placeholder="Reason for overwrite (recorded in audit log)..."
+                className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#EAE3D8]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!quickOvReason.trim()) return;
+                  mutate(
+                    (draft, actorId) =>
+                      svc.overrideRecordAsPrincipal(draft, actorId, {
+                        type: quickOvType,
+                        classId: stu.classId,
+                        studentId: stu.id,
+                        subjectId: quickOvType === 'marks' ? quickOvSubjectId : undefined,
+                        examType: 'Quarterly',
+                        newValue: quickOvValue,
+                        reason: quickOvReason,
+                      }),
+                    `Updated ${stu.name}'s ${quickOvType} record!`
+                  );
+                  setQuickOverrideStudentId(null);
+                }}
+                className="w-full py-3 rounded-2xl bg-[#7050E8] text-white font-bold"
+              >
+                Save Overwrite
               </button>
             </div>
           );

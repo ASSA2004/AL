@@ -305,4 +305,59 @@ describe('AL Matriculation Security & Domain Rules', () => {
     expect(parentNotif).toBeDefined();
     expect(parentNotif?.body).toContain('Fraction Word Problems');
   });
+
+  it('requires Principal approval before teachers can alter confirmed marks or behaviour, and supports Principal reply', () => {
+    const db = createInitialDatabase();
+    const initialApprovalCount = db.approvals.length;
+
+    // 1. Teacher modifies already-approved Quarterly Maths mark for Aarav (92 -> 70)
+    svc.saveExamMarks(db, 'teacher-karthik', {
+      classId: 'cls-7-a',
+      subjectId: 'sub-mat',
+      examType: 'Quarterly',
+      maxMarks: 100,
+      entries: [{ studentId: 'stu-aarav', obtainedMarks: 70 }],
+      publish: true,
+    });
+    // Confirmed mark MUST remain 92 until Principal approves!
+    const aaravMark = db.examMarks.find(
+      (m) => m.studentId === 'stu-aarav' && m.subjectId === 'sub-mat' && m.examType === 'Quarterly'
+    )!;
+    expect(aaravMark.obtainedMarks).toBe(92);
+    expect(db.approvals.length).toBe(initialApprovalCount + 1);
+    const markChangeReq = db.approvals[0];
+    expect(markChangeReq.status).toBe('pending');
+
+    // Principal approves -> mark updates
+    svc.decideApprovalRequest(db, 'principal-rajendran', markChangeReq.id, 'approved');
+    expect(aaravMark.obtainedMarks).toBe(70);
+
+    // 2. Class In-Charge modifies an already-submitted behaviour score -> requires Principal approval
+    svc.saveActivityScore(db, 'incharge-priya', {
+      classId: 'cls-7-a',
+      studentId: 'stu-diya',
+      date: '2026-11-26',
+      neatness: 2,
+      punctuality: 2,
+      healthySnacks: 2,
+      lunchDiscipline: 2,
+      goodBehaviour: 2,
+      status: 'submitted',
+    });
+    const diyaAct = db.activityScores.find((a) => a.studentId === 'stu-diya' && a.date === '2026-11-26')!;
+    expect(diyaAct.goodBehaviour).toBe(5); // unchanged until approved!
+    const behReq = db.approvals[0];
+    expect(behReq.category).toBe('behaviour');
+
+    // Principal replies to teacher asking them to explain/revise
+    svc.replyToTeacherAsPrincipal(db, 'principal-rajendran', {
+      teacherId: 'incharge-priya',
+      studentId: 'stu-diya',
+      classId: 'cls-7-a',
+      approvalId: behReq.id,
+      message: 'Please explain why Diya dropped from 5 to 2.',
+    });
+    expect(behReq.status).toBe('revision_requested');
+    expect(db.auditLogs[0].action).toBe('PRINCIPAL_REPLIED_TO_TEACHER');
+  });
 });

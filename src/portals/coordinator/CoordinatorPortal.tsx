@@ -40,6 +40,7 @@ export const CoordinatorPortal: React.FC = () => {
 
   // Substitute Bottom Sheet state
   const [subTargetSlot, setSubTargetSlot] = useState<PeriodSlot | null>(null);
+  const [selectedStaffDetailId, setSelectedStaffDetailId] = useState<string | null>(null);
 
   // Timetable management state
   const [ttMode, setTtMode] = useState<'class' | 'teacher' | 'student'>('class');
@@ -572,7 +573,16 @@ export const CoordinatorPortal: React.FC = () => {
                 (u) => u.assignedClassIds.includes(selectedClassForAssign) && u.assignedSubjectIds.includes(sub.id)
               );
               return (
-                <div key={sub.id} className="p-3.5 flex items-center justify-between text-xs">
+                <div
+                  key={sub.id}
+                  onClick={() => {
+                    const assigned = db.users.find(
+                      (u) => u.assignedClassIds.includes(selectedClassForAssign) && u.assignedSubjectIds.includes(sub.id)
+                    );
+                    if (assigned) setSelectedStaffDetailId(assigned.id);
+                  }}
+                  className="p-3.5 flex items-center justify-between text-xs cursor-pointer hover:bg-[#FAF7F2]"
+                >
                   <span className="font-bold">{sub.name}</span>
                   <span className="text-[#726A66]">{assigned?.name ?? 'Unassigned'}</span>
                 </div>
@@ -652,7 +662,11 @@ export const CoordinatorPortal: React.FC = () => {
                 const isAbsent = absentIds.has(t.id);
                 const extraCount = db.substitutes.filter((sb) => sb.substituteTeacherId === t.id).length;
                 return (
-                  <div key={t.id} className="p-3.5 flex items-center justify-between text-xs">
+                  <div
+                    key={t.id}
+                    onClick={() => setSelectedStaffDetailId(t.id)}
+                    className="p-3.5 flex items-center justify-between text-xs cursor-pointer hover:bg-[#FAF7F2]"
+                  >
                     <div className="flex items-center gap-2.5">
                       <AvatarBadge initials={t.avatarInitials} color={t.avatarColor} size="sm" />
                       <div>
@@ -891,6 +905,40 @@ export const CoordinatorPortal: React.FC = () => {
             </button>
           </div>
         )}
+      </BottomSheet>
+
+      {/* Staff Detail Bottom Sheet */}
+      <BottomSheet
+        open={Boolean(selectedStaffDetailId)}
+        onClose={() => setSelectedStaffDetailId(null)}
+        title="Staff Profile"
+      >
+        {selectedStaffDetailId && (() => {
+          const st = db.users.find((u) => u.id === selectedStaffDetailId);
+          if (!st) return null;
+          const subs = db.subjects.filter((s) => st.assignedSubjectIds.includes(s.id)).map((s) => s.name);
+          const qual = db.subjects.filter((s) => st.qualifiedSubjectIds.includes(s.id)).map((s) => s.name);
+          const classes = db.classes.filter((c) => st.assignedClassIds.includes(c.id)).map((c) => c.displayName);
+          const extraCount = db.substitutes.filter((sb) => sb.substituteTeacherId === st.id).length;
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-3">
+                <AvatarBadge initials={st.avatarInitials} color={st.avatarColor} size="lg" />
+                <div>
+                  <h4 className="text-base font-extrabold">{st.name}</h4>
+                  <p className="text-[#726A66]">{st.designation} • {st.employeeId}</p>
+                  <StatusChip label={absentIds.has(st.id) ? 'Absent Today' : 'Present Today'} tone={absentIds.has(st.id) ? 'red' : 'green'} />
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-[#EAE3D8] space-y-1.5">
+                <p><strong>Assigned Subjects:</strong> {subs.join(', ') || 'None'}</p>
+                <p><strong>Qualified Subjects:</strong> {qual.join(', ') || 'None'}</p>
+                <p><strong>Assigned Classes:</strong> {classes.join(', ') || 'None'}</p>
+                <p><strong>Extra Substitute Classes:</strong> {extraCount}</p>
+              </div>
+            </div>
+          );
+        })()}
       </BottomSheet>
     </AppShell>
   );

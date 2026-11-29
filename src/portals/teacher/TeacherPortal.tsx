@@ -90,6 +90,7 @@ export const TeacherPortal: React.FC = () => {
     });
   }, [weekOffset]);
   const [selectedStudentProfileId, setSelectedStudentProfileId] = useState<string | null>(null);
+  const [selectedStaffDetailId, setSelectedStaffDetailId] = useState<string | null>(null);
   const [communityClassId, setCommunityClassId] = useState(
     actor.inChargeClassId || actor.assignedClassIds[0] || 'cls-7-a'
   );
@@ -470,7 +471,11 @@ export const TeacherPortal: React.FC = () => {
               {db.users
                 .filter((u) => u.assignedClassIds.includes(activeClass.id) || u.id === activeClass.inChargeTeacherId)
                 .map((u) => (
-                  <SurfaceCard key={u.id} className="p-3.5 flex items-center justify-between">
+                  <SurfaceCard
+                    key={u.id}
+                    onClick={() => setSelectedStaffDetailId(u.id)}
+                    className="p-3.5 flex items-center justify-between"
+                  >
                     <div className="flex items-center gap-3">
                       <AvatarBadge initials={u.avatarInitials} color={u.avatarColor} size="sm" />
                       <div>
@@ -804,16 +809,65 @@ export const TeacherPortal: React.FC = () => {
                 )}
 
                 {student.parentPhonePrivate && (
-                  <div className="p-3 rounded-xl bg-[#E9F7EF] border border-[#C6EBD5]">
+                  <div className="p-3 rounded-xl bg-[#E9F7EF] border border-[#C6EBD5] space-y-1">
                     <p className="font-bold text-[#1F7A44]">Parent: {student.parentName}</p>
                     <p className="text-[#221F1E]">Contact: {student.parentPhonePrivate}</p>
+                    <p className="text-[11px] text-[#5C5552]">Address: {student.address} • DOB: {student.dob}</p>
                   </div>
                 )}
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2.5 rounded-xl bg-white border border-[#EAE3D8]">
+                    <p className="font-extrabold text-[#7050E8]">{svc.computeStudentAcademicAverage(db, student.id)}%</p>
+                    <p className="text-[10px] text-[#726A66]">Academic</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-[#EAE3D8]">
+                    <p className="font-extrabold text-[#2E9E5B]">{svc.computeStudentAttendancePercentage(db, student.id)}%</p>
+                    <p className="text-[10px] text-[#726A66]">Attendance</p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-[#EAE3D8]">
+                    <p className="font-extrabold text-[#D98A16]">{svc.computeStudentDisciplineScore(db, student.id)}%</p>
+                    <p className="text-[10px] text-[#726A66]">Behaviour</p>
+                  </div>
+                </div>
               </div>
             );
           } catch (e) {
             return <p className="text-xs text-[#C82834]">{(e as Error).message}</p>;
           }
+        })()}
+      </BottomSheet>
+
+      {/* Staff Detail Bottom Sheet */}
+      <BottomSheet
+        open={Boolean(selectedStaffDetailId)}
+        onClose={() => setSelectedStaffDetailId(null)}
+        title="Staff Profile"
+      >
+        {selectedStaffDetailId && (() => {
+          const st = db.users.find((u) => u.id === selectedStaffDetailId);
+          if (!st) return null;
+          const subs = db.subjects.filter((s) => st.assignedSubjectIds.includes(s.id)).map((s) => s.name);
+          const classes = db.classes.filter((c) => st.assignedClassIds.includes(c.id)).map((c) => c.displayName);
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-3">
+                <AvatarBadge initials={st.avatarInitials} color={st.avatarColor} size="lg" />
+                <div>
+                  <h4 className="text-base font-extrabold">{st.name}</h4>
+                  <p className="text-[#726A66]">{st.designation} • {st.employeeId}</p>
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-[#EAE3D8] space-y-1.5">
+                <p><strong>Subjects:</strong> {subs.join(', ') || 'General'}</p>
+                <p><strong>Assigned Classes:</strong> {classes.join(', ') || 'None'}</p>
+                {st.inChargeClassId && (
+                  <p><strong>Class In-Charge:</strong> {db.classes.find((c) => c.id === st.inChargeClassId)?.displayName}</p>
+                )}
+                {st.schoolExtension && <p><strong>School Desk:</strong> {st.schoolExtension}</p>}
+              </div>
+            </div>
+          );
         })()}
       </BottomSheet>
 

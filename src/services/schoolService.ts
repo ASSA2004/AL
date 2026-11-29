@@ -285,18 +285,64 @@ export function saveExamMarks(
   }
 
   const saved: ExamMarkRecord[] = [];
+  const pendingChanges: { studentName: string; oldVal: number; newVal: number; studentId: string }[] = [];
   const nowIso = new Date().toISOString();
+
   for (const entry of input.entries) {
     if (entry.obtainedMarks < 0 || entry.obtainedMarks > input.maxMarks) {
       throw new Error(`Invalid marks (${entry.obtainedMarks}) for student ${entry.studentId}.`);
     }
-    let existing = db.examMarks.find(
+    const existing = db.examMarks.find(
       (m) =>
         m.classId === input.classId &&
         m.subjectId === input.subjectId &&
         m.studentId === entry.studentId &&
         m.examType === input.examType
     );
+
+    // If mark is already confirmed/approved and a non-Principal teacher modifies it,
+    // keep the confirmed value intact and require Principal approval!
+    if (
+      existing &&
+      existing.status === 'approved' &&
+      !isPrincipal &&
+      existing.obtainedMarks !== entry.obtainedMarks
+    ) {
+      const stu = db.students.find((s) => s.id === entry.studentId);
+      const sub = db.subjects.find((s) => s.id === input.subjectId);
+      db.approvals.unshift({
+        id: uid('app'),
+        schoolId: cls.schoolId,
+        category: 'marks',
+        title: `Confirmed Marks Change: ${stu?.name ?? entry.studentId}`,
+        subtitle: `${cls.displayName} • ${sub?.name ?? 'Subject'} (${input.examType}) • Requested by ${actor.name}`,
+        submittedById: actor.id,
+        submittedByName: actor.name,
+        classId: input.classId,
+        subjectId: input.subjectId,
+        studentId: entry.studentId,
+        originalValue: `${existing.obtainedMarks}/${existing.maxMarks}`,
+        proposedValue: `${entry.obtainedMarks}/${input.maxMarks}`,
+        proposedPayload: {
+          studentId: entry.studentId,
+          subjectId: input.subjectId,
+          examType: input.examType,
+          obtainedMarks: entry.obtainedMarks,
+          maxMarks: input.maxMarks,
+        },
+        status: 'pending',
+        submittedAt: nowIso,
+      });
+      pendingChanges.push({
+        studentName: stu?.name ?? entry.studentId,
+        oldVal: existing.obtainedMarks,
+        newVal: entry.obtainedMarks,
+        studentId: entry.studentId,
+      });
+      saved.push(existing);
+      continue;
+    }
+
     if (existing) {
       existing.obtainedMarks = entry.obtainedMarks;
       existing.maxMarks = input.maxMarks;
@@ -325,7 +371,22 @@ export function saveExamMarks(
     }
   }
 
-  if (input.publish && !isPrincipal) {
+  if (pendingChanges.length > 0) {
+    db.users
+      .filter((u) => u.schoolId === cls.schoolId && hasRole(u, 'principal'))
+      .forEach((p) =>
+        addNotification(
+          db,
+          cls.schoolId,
+          p.id,
+          `Marks Change Approval Needed`,
+          `${actor.name} requested to modify confirmed ${input.examType} marks in ${cls.displayName}.`,
+          'approval'
+        )
+      );
+  }
+
+  if (input.publish && !isPrincipal && pendingChanges.length === 0) {
     const sub = db.subjects.find((s) => s.id === input.subjectId);
     db.approvals.unshift({
       id: uid('app'),
@@ -346,7 +407,7 @@ export function saveExamMarks(
   }
 
   addAudit(db, actor, input.publish ? 'MARKS_PUBLISHED' : 'MARKS_DRAFT_SAVED', 'ExamMarks', `${input.classId}:${input.subjectId}`, {
-    newValue: `${input.examType} (${saved.length} students)`,
+    newValue: `${input.examType} (${saved.length} students${pendingChanges.length ? `, ${pendingChanges.length} pending Principal approval` : ''})`,
   });
 
   return saved;
@@ -857,12 +918,78 @@ export function saveActivityScore(
     throw new Error(`Activity scores must be between 1 and ${max}.`);
   }
 
-  // Rule 20.3: One score per student per date; second entry updates the first
+  // Rule 20.3 + Anti-Partiality Rule: If a behaviour score for this date is already submitted (confirmed),
+  // modifying it requires Principal approval rather than silent overwrite.
   const existing = db.activityScores.find(
     (a) => a.classId === input.classId && a.studentId === input.studentId && a.date === input.date
   );
   const nowIso = new Date().toISOString();
   let savedEntry: ActivityScoreEntry;
+
+  if (existing && existing.status === 'submitted' && input.status === 'submitted') {
+    const stu = db.students.find((s) => s.id === input.studentId);
+    const oldAvg = Math.round(
+      ((existing.neatness +
+        existing.punctuality +
+        existing.healthySnacks +
+        existing.lunchDiscipline +
+        existing.goodBehaviour) /
+        (5 * max)) *
+        100
+    );
+    const newAvg = Math.round(
+      ((input.neatness +
+        input.punctuality +
+        input.healthySnacks +
+        input.lunchDiscipline +
+        input.goodBehaviour) /
+        (5 * max)) *
+        100
+    );
+
+    db.approvals.unshift({
+      id: uid('app'),
+      schoolId: cls.schoolId,
+      category: 'behaviour',
+      title: `Confirmed Behaviour Change: ${stu?.name ?? input.studentId}`,
+      subtitle: `${cls.displayName} • ${input.date} • Requested by ${actor.name}`,
+      submittedById: actor.id,
+      submittedByName: actor.name,
+      classId: input.classId,
+      studentId: input.studentId,
+      originalValue: `${oldAvg}% (N:${existing.neatness} P:${existing.punctuality} S:${existing.healthySnacks} L:${existing.lunchDiscipline} B:${existing.goodBehaviour})`,
+      proposedValue: `${newAvg}% (N:${input.neatness} P:${input.punctuality} S:${input.healthySnacks} L:${input.lunchDiscipline} B:${input.goodBehaviour})`,
+      proposedPayload: {
+        entryId: existing.id,
+        classId: input.classId,
+        studentId: input.studentId,
+        date: input.date,
+        neatness: input.neatness,
+        punctuality: input.punctuality,
+        healthySnacks: input.healthySnacks,
+        lunchDiscipline: input.lunchDiscipline,
+        goodBehaviour: input.goodBehaviour,
+        remark: input.remark,
+      },
+      status: 'pending',
+      submittedAt: nowIso,
+    });
+
+    db.users
+      .filter((u) => u.schoolId === cls.schoolId && hasRole(u, 'principal'))
+      .forEach((p) =>
+        addNotification(
+          db,
+          cls.schoolId,
+          p.id,
+          'Confirmed Behaviour Change Request',
+          `${actor.name} requested to change ${stu?.name ?? 'student'}'s confirmed behaviour marks (${oldAvg}% → ${newAvg}%).`,
+          'approval'
+        )
+      );
+
+    return existing;
+  }
 
   if (existing) {
     Object.assign(existing, {
@@ -1528,6 +1655,49 @@ export function decideApprovalRequest(
         sess.isLocked = false;
       }
     }
+  } else if (app.category === 'marks' && decision === 'approved' && app.proposedPayload) {
+    const p = app.proposedPayload as {
+      studentId: string;
+      subjectId: string;
+      examType: ExamType;
+      obtainedMarks: number;
+      maxMarks: number;
+    };
+    const mark = db.examMarks.find(
+      (m) =>
+        m.studentId === p.studentId &&
+        m.subjectId === p.subjectId &&
+        m.examType === p.examType
+    );
+    if (mark) {
+      mark.obtainedMarks = p.obtainedMarks;
+      mark.maxMarks = p.maxMarks;
+      mark.status = 'approved';
+      mark.updatedAt = app.decidedAt;
+    }
+    if (app.classId) recalculateWeekendMedalsDraft(db, app.classId);
+  } else if (app.category === 'behaviour' && decision === 'approved' && app.proposedPayload) {
+    const p = app.proposedPayload as {
+      entryId: string;
+      classId: string;
+      neatness: number;
+      punctuality: number;
+      healthySnacks: number;
+      lunchDiscipline: number;
+      goodBehaviour: number;
+      remark?: string;
+    };
+    const entry = db.activityScores.find((a) => a.id === p.entryId);
+    if (entry) {
+      entry.neatness = p.neatness;
+      entry.punctuality = p.punctuality;
+      entry.healthySnacks = p.healthySnacks;
+      entry.lunchDiscipline = p.lunchDiscipline;
+      entry.goodBehaviour = p.goodBehaviour;
+      if (p.remark !== undefined) entry.remark = p.remark;
+      entry.updatedAt = app.decidedAt;
+    }
+    recalculateWeekendMedalsDraft(db, p.classId);
   } else if ((app.category === 'circular' || app.category === 'event') && app.targetEntityId) {
     const ev = db.eventsAndCirculars.find((e) => e.id === app.targetEntityId);
     if (ev) ev.status = decision === 'approved' ? 'published' : 'declined';
@@ -1540,6 +1710,69 @@ export function decideApprovalRequest(
   });
 
   return app;
+}
+
+export function replyToTeacherAsPrincipal(
+  db: SchoolDatabase,
+  actorId: string,
+  input: {
+    teacherId: string;
+    studentId?: string;
+    classId?: string;
+    approvalId?: string;
+    message: string;
+  }
+): void {
+  const actor = getActiveActor(db, actorId);
+  if (!hasRole(actor, 'principal')) {
+    throw new AuthorizationError('Only the Principal can issue fairness review replies to teachers.');
+  }
+  const teacher = db.users.find((u) => u.id === input.teacherId);
+  if (!teacher) throw new Error('Teacher not found.');
+  assertCanAccessSchool(actor, teacher.schoolId);
+
+  const trimmed = input.message.trim();
+  if (!trimmed) throw new Error('Reply message cannot be empty.');
+
+  if (input.approvalId) {
+    const app = db.approvals.find((a) => a.id === input.approvalId);
+    if (app) {
+      app.status = 'revision_requested';
+      app.decisionNote = trimmed;
+      app.decidedBy = actor.id;
+      app.decidedAt = new Date().toISOString();
+    }
+  }
+
+  const stu = input.studentId ? db.students.find((s) => s.id === input.studentId) : undefined;
+  const threadId = [actor.id, teacher.id].sort().join('-') + (stu ? `-${stu.id}` : '');
+  db.directMessages.push({
+    id: uid('dm'),
+    schoolId: actor.schoolId,
+    threadId,
+    senderId: actor.id,
+    senderName: actor.name,
+    senderRole: 'Principal',
+    recipientId: teacher.id,
+    recipientName: teacher.name,
+    studentId: stu?.id,
+    text: stu ? `[Review: ${stu.name}] ${trimmed}` : trimmed,
+    createdAt: new Date().toISOString(),
+    read: false,
+  });
+
+  addNotification(
+    db,
+    actor.schoolId,
+    teacher.id,
+    stu ? `Principal Review: ${stu.name}` : 'Principal Review Reply',
+    trimmed,
+    'reminder'
+  );
+
+  addAudit(db, actor, 'PRINCIPAL_REPLIED_TO_TEACHER', stu ? 'StudentRecord' : 'Staff', stu?.id ?? teacher.id, {
+    newValue: `To ${teacher.name}: ${trimmed}`,
+  });
 }
 
 export function overrideRecordAsPrincipal(
@@ -1582,6 +1815,7 @@ export function overrideRecordAsPrincipal(
       mark.obtainedMarks = num;
       mark.status = 'approved';
       mark.updatedAt = new Date().toISOString();
+      recalculateWeekendMedalsDraft(db, input.classId);
     }
   } else if (input.type === 'category') {
     oldValue = student.categoryTier;
@@ -1591,8 +1825,15 @@ export function overrideRecordAsPrincipal(
       .reverse()
       .find((a) => a.studentId === input.studentId);
     if (latest) {
-      oldValue = `${latest.goodBehaviour}/5`;
-      latest.goodBehaviour = Math.min(db.config.activityScaleMax, Math.max(1, Number(input.newValue)));
+      const clamped = Math.min(db.config.activityScaleMax, Math.max(1, Number(input.newValue)));
+      oldValue = `${latest.goodBehaviour}/${db.config.activityScaleMax}`;
+      latest.neatness = clamped;
+      latest.punctuality = clamped;
+      latest.healthySnacks = clamped;
+      latest.lunchDiscipline = clamped;
+      latest.goodBehaviour = clamped;
+      latest.updatedAt = new Date().toISOString();
+      recalculateWeekendMedalsDraft(db, input.classId);
     }
   } else if (input.type === 'attendance') {
     const latestSess = [...db.attendanceSessions]

@@ -79,6 +79,7 @@ export const ParentPortal: React.FC = () => {
     linkedChildren.find((c) => c.id === selectedChildId) ?? linkedChildren[0];
 
   const [activeTest, setActiveTest] = useState<AssessmentTest | null>(null);
+  const [selectedStaffDetailId, setSelectedStaffDetailId] = useState<string | null>(null);
   const [activeMessageRecipientId, setActiveMessageRecipientId] = useState<string>('incharge-priya');
   const [messageDraft, setMessageDraft] = useState('');
   const [communityComment, setCommunityComment] = useState('');
@@ -1050,7 +1051,11 @@ export const ParentPortal: React.FC = () => {
                   .join(', ');
 
                 return (
-                  <SurfaceCard key={t.id} className="p-3.5 flex items-center justify-between gap-3">
+                  <SurfaceCard
+                    key={t.id}
+                    onClick={() => setSelectedStaffDetailId(t.id)}
+                    className="p-3.5 flex items-center justify-between gap-3"
+                  >
                     <div className="flex items-center gap-3 min-w-0">
                       <AvatarBadge initials={t.avatarInitials} color={t.avatarColor} />
                       <div className="min-w-0">
@@ -1062,7 +1067,7 @@ export const ParentPortal: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                       {perms.canCall && (
                         <button
                           type="button"
@@ -1315,6 +1320,67 @@ export const ParentPortal: React.FC = () => {
         </div>
       )}
 
+      {/* Teacher Detail Bottom Sheet */}
+      <BottomSheet
+        open={Boolean(selectedStaffDetailId)}
+        onClose={() => setSelectedStaffDetailId(null)}
+        title="Teacher Profile"
+      >
+        {selectedStaffDetailId && (() => {
+          const t = db.users.find((u) => u.id === selectedStaffDetailId);
+          if (!t) return null;
+          const isInCharge = t.id === childClass?.inChargeTeacherId;
+          const perms = canContactUserDirectly(db, actor, t, activeChild.id);
+          const subjects = db.subjects
+            .filter((s) => t.assignedSubjectIds.includes(s.id))
+            .map((s) => s.name);
+          const classes = db.classes
+            .filter((c) => t.assignedClassIds.includes(c.id))
+            .map((c) => c.displayName);
+
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-3">
+                <AvatarBadge initials={t.avatarInitials} color={t.avatarColor} size="lg" />
+                <div>
+                  <h4 className="text-base font-extrabold">{t.name}</h4>
+                  <p className="text-[#726A66]">{t.designation}</p>
+                  {isInCharge && <StatusChip label={`Class In-Charge (${childClass?.displayName})`} tone="purple" />}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-[#EAE3D8] space-y-1.5">
+                <p><strong>Subjects:</strong> {subjects.join(', ') || 'General'}</p>
+                <p><strong>Classes:</strong> {classes.join(', ') || childClass?.displayName}</p>
+                {t.schoolExtension && <p><strong>School Desk:</strong> {t.schoolExtension}</p>}
+              </div>
+              <div className="flex gap-2">
+                {perms.canCall && (
+                  <button
+                    type="button"
+                    onClick={() => notify(`Calling ${t.name} (${t.schoolExtension ?? 'Ext. 202'})`, 'info')}
+                    className="flex-1 py-2.5 rounded-xl bg-[#E9F7EF] text-[#1F7A44] font-bold flex items-center justify-center gap-1"
+                  >
+                    <Phone className="w-4 h-4" /> Call In-Charge
+                  </button>
+                )}
+                {perms.canMessage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStaffDetailId(null);
+                      setActiveMessageRecipientId(t.id);
+                      setActiveTab('messages');
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-[#7050E8] text-white font-bold"
+                  >
+                    Send Message
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </BottomSheet>
     </AppShell>
   );
 };
